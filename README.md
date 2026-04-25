@@ -108,7 +108,3 @@ This project focuses on practical, high-impact interception coverage.
 - `activeTab` - read current active tab URL for popup "current site" stats
 - host permissions `http://*/*`, `https://*/*` - run content scripts on web pages
 - optional host permission `file:///*` - optional local-file coverage
-
-## License
-
-Add your preferred license in this repository (for example MIT) and update this section accordingly.
