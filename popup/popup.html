@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TrackPrivacy</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="brand-row">
+        <h1>TrackPrivacy</h1>
+        <span class="chip">Live Shield</span>
+      </div>
+      <p class="sub">Blocked extension fingerprint probes on this profile.</p>
+      <p class="credit">
+        By: Aviv Vinograzki -
+        <a href="https://www.linkedin.com/in/aviv-vinograzki/" target="_blank" rel="noreferrer noopener">LinkedIn</a>
+      </p>
+    </header>
+
+    <section class="panel">
+      <div class="hero">
+        <div class="hero-site" id="activeSite">Current site</div>
+        <div class="hero-blocked">
+          Blocked: <span id="activeSiteBlocked">0</span>
+        </div>
+        <div class="hero-total">Total blocked: <span id="totalBlockedHero">0</span></div>
+        <div id="toggleState" class="hero-state">Protection locked on</div>
+      </div>
+
+      <div class="panel-head">
+        <h2>Protection analytics</h2>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">Total blocked attempts</div>
+          <div id="totalBlocked" class="stat-value">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Blocked websites</div>
+          <div id="blockedSites" class="stat-value">0</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Detection log</h2>
+        <button type="button" id="clearBtn" class="btn secondary">Clear logs &amp; counts</button>
+      </div>
+      <div id="emptyState" class="empty hidden">No probes recorded yet.</div>
+      <div class="table-wrap">
+        <table class="log-table" id="logTable" aria-label="Extension probe detections">
+          <thead>
+            <tr>
+              <th scope="col">Time</th>
+              <th scope="col">Site</th>
+              <th scope="col">Initiator script</th>
+              <th scope="col">Probe URL</th>
+            </tr>
+          </thead>
+          <tbody id="logBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Blocked websites</h2>
+      <div id="sitesEmptyState" class="empty hidden">No blocked websites yet.</div>
+      <div class="table-wrap">
+        <table class="log-table" id="sitesTable" aria-label="Blocked websites counts">
+          <thead>
+            <tr>
+              <th scope="col">Website</th>
+              <th scope="col">Blocked attempts</th>
+            </tr>
+          </thead>
+          <tbody id="sitesBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

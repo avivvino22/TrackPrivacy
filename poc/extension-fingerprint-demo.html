@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>POC — Extension fingerprint probe (local test)</title>
+    <style>
+      :root {
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        line-height: 1.45;
+        color: #1a1d21;
+        background: #f4f5f8;
+      }
+      body {
+        max-width: 920px;
+        margin: 0 auto;
+        padding: 1.25rem 1rem 2.5rem;
+      }
+      h1 {
+        font-size: 1.25rem;
+        margin: 0 0 0.35rem;
+      }
+      .warn {
+        background: #fff3cd;
+        border: 1px solid #e6c200;
+        color: #664d00;
+        padding: 0.75rem 1rem;
+        border-radius: 8px;
+        margin: 0.75rem 0 1rem;
+      }
+      .ok {
+        background: #e7f5e9;
+        border: 1px solid #2e7d32;
+        color: #1b5e20;
+      }
+      .muted {
+        color: #5c6570;
+        font-size: 0.9rem;
+      }
+      button {
+        font: inherit;
+        padding: 0.5rem 1rem;
+        border-radius: 8px;
+        border: 1px solid #c5cad3;
+        background: #fff;
+        cursor: pointer;
+        margin-right: 0.5rem;
+      }
+      button:hover {
+        border-color: #0b5fff;
+        color: #0b5fff;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        background: #fff;
+        border-radius: 8px;
+        overflow: hidden;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+        margin-top: 1rem;
+        font-size: 0.85rem;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 0.5rem 0.65rem;
+        border-bottom: 1px solid #e8eaef;
+        vertical-align: top;
+        word-break: break-all;
+      }
+      th {
+        background: #eef1f6;
+        font-weight: 600;
+      }
+      tr:last-child td {
+        border-bottom: none;
+      }
+      .hit {
+        color: #b00020;
+        font-weight: 600;
+      }
+      .miss {
+        color: #2e7d32;
+      }
+      code {
+        font-size: 0.8rem;
+        background: #eef1f6;
+        padding: 0.1rem 0.35rem;
+        border-radius: 4px;
+      }
+      #summary {
+        margin-top: 0.75rem;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>POC: “Show my extensions” via <code>chrome-extension://</code> probes</h1>
+    <p class="muted">
+      This page mimics real fingerprinting sites: it does <strong>not</strong> read a Chrome API or your full
+      extension list. The table below is a <strong>fixed set of popular extensions</strong> we probe for — the
+      names are labels, not “everything you have installed.” Only rows where <code>fetch</code> returns HTTP OK are
+      treated as <em>likely installed</em>.
+    </p>
+
+    <div id="fileBanner" class="warn" hidden>
+      <strong>Local <code>file://</code> page</strong> — for production hardening, TrackPrivacy does not inject into
+      local files by default. Serve this folder over HTTP for testing:
+      <code>python3 -m http.server 8765</code> →
+      <code>http://127.0.0.1:8765/poc/extension-fingerprint-demo.html</code>
+    </div>
+
+    <div id="httpsBanner" class="warn ok" hidden>
+      Served over <code>http(s)</code> — TrackPrivacy content scripts run on this origin (reload the extension after
+      updates).
+    </div>
+
+    <p>
+      <button type="button" id="runBtn">Run probe scan</button>
+      <span class="muted" id="status"></span>
+    </p>
+    <p id="summary" class="muted" aria-live="polite"></p>
+
+    <table aria-label="Probe results">
+      <thead>
+        <tr>
+          <th scope="col">Extension (label)</th>
+          <th scope="col">Result</th>
+          <th scope="col">URL probed</th>
+        </tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+
+    <script>
+      (function () {
+        /**
+         * "Real-life" extension probe dump:
+         * - A compact list of common extension IDs used by fingerprinting scripts.
+         * - Multiple path candidates per extension to reduce false negatives.
+         * Paths change often; misses are expected.
+         */
+        var COMMON_EXTENSION_DUMP = [
+          { name: 'Google Translate', id: 'aapbdbdomjkkjkaonfhkkikfgjllcleb', paths: ['popup_css_compiled.css', 'options.html'] },
+          { name: 'Grammarly', id: 'kbfnbcaeplbcioakkpcpgfkobkghlhen', paths: ['src/css/Grammarly.styles.css', 'favicon.ico'] },
+          { name: 'Bitwarden', id: 'nngceckbapebfimnlniiiahkandclblb', paths: ['images/icon38.png', 'images/icon128.png'] },
+          { name: 'uBlock Origin', id: 'cjpalhdlnbpafiamejdnhcphjbkeiagm', paths: ['web_accessible_resources/noop.txt', 'img/icon_128.png'] },
+          { name: 'Tampermonkey', id: 'dhdgffkkebhmkfjojejmpbldmpobfkfo', paths: ['images/icon128.png', 'icon.png'] },
+          { name: 'MetaMask', id: 'nkbihfbeogaeaoehlefnkodbefgpgknn', paths: ['images/icon-128.png', 'images/icon-16.png'] },
+          { name: '1Password', id: 'aeblfdkhhhdcdjpifhhbdiojplfjncoa', paths: ['images/icons/icon-128.png', 'images/icon-32.png'] },
+          { name: 'LastPass', id: 'hdokiejnpimakedhajhdlcegeplioahd', paths: ['images/icon32.png', 'vault.html'] },
+          { name: 'Adblock Plus', id: 'cfhdojbkjhnklbpkdaibdccddilifddb', paths: ['icons/abp-128.png', 'adblockplus.png'] },
+          { name: 'AdBlock', id: 'gighmmpiobklfepjocnamgkkbiglidom', paths: ['img/icon24.png', 'icons/icon128.png'] },
+          { name: 'Dark Reader', id: 'eimadpbcbfnmbkopoojfekhnkhdbieeh', paths: ['assets/images/darkreader-icon-128x128.png', 'icons/icon128.png'] },
+          { name: 'Honey', id: 'bmnlcjabgnpnenekpadlanbbkooimhnj', paths: ['images/honey-128.png', 'images/icon_128.png'] },
+          { name: 'Rakuten', id: 'chhjbpecpncaggjpdakmflnfcopglcmi', paths: ['images/icon_128.png', 'images/icon_48.png'] },
+          { name: 'Save to Pocket', id: 'niloccemoadcdkdjlinkgdfekeahmflj', paths: ['images/toolbar-icon-32.png', 'images/pocket-logo.png'] },
+          { name: 'Google Docs Offline', id: 'ghbmnnjooekpmoecnnnilnnbdlolhkhi', paths: ['images/icon_128.png', 'page_embed_script.js'] },
+          { name: 'Google Keep', id: 'lpcaedmchfhocbbapmcbpinfpgnhiddi', paths: ['images/icon128.png', 'keep_ba.html'] },
+          { name: 'Momentum', id: 'laookkfknpbbblfpciffpaejjkokdgca', paths: ['img/icon_128.png', 'dashboard.html'] },
+          { name: 'Loom', id: 'liecbddmkiiihnedobmlmillhodjkdmb', paths: ['assets/icon_128.png', 'images/icon_48.png'] },
+          { name: 'LanguageTool', id: 'oldceeleldhonbafppcapldpdifcinji', paths: ['assets/images/icon-128.png', 'main.html'] },
+          { name: 'Microsoft Editor', id: 'gpaiobkfhnonedkhhfjpmhdalgeoebfa', paths: ['images/editor-icon-128.png', 'images/icon16.png'] },
+          { name: 'Buster CAPTCHA Solver', id: 'mpbjkejclgfgadiemmefgebjfooflfhl', paths: ['src/icons/icon_128.png', 'src/setup/index.html'] },
+          { name: 'Return YouTube Dislike', id: 'gebbhagfogifgggkldgodflihgfeippi', paths: ['icons/icon128.png', 'content-script.js'] },
+          { name: 'React DevTools', id: 'fmkadmapgofadopljbjfkapdkoienihi', paths: ['icons/production/icon128.png', 'build/main.html'] },
+          { name: 'Redux DevTools', id: 'lmhkpmbekcpmknklioeibfkpmmfibljd', paths: ['img/icon48.png', 'panel.html'] },
+          { name: 'Apollo DevTools', id: 'jdkknkkbebbapilgoeccciglkfbmbnfm', paths: ['icons/icon128.png', 'panel.html'] },
+          { name: 'Vue.js Devtools', id: 'nhdogjmejiglipccpnnnanhbledajbpd', paths: ['icons/128.png', 'devtools.html'] },
+          { name: 'Wappalyzer', id: 'gppongmhjkpfnbhagpmjfkannfbllamg', paths: ['images/icon_128.png', 'js/content.js'] },
+          { name: 'Zoom Scheduler', id: 'kgjfgplpablkjnlkjmjdecgdpfankdle', paths: ['images/icon.svg', 'images/icon.png'] },
+          { name: 'Pinterest Save', id: 'gpdjojdkbbmdfjfahjcgigfpmkopogic', paths: ['images/pin_logo_48.png', 'images/icon_32.png'] },
+          { name: 'Cisco Webex', id: 'jlhmfgmfgeifomenelglieieghnjghma', paths: ['images/icon_128.png', 'images/icon_48.png'] },
+        ];
+
+        var PROBES = [];
+        for (var d = 0; d < COMMON_EXTENSION_DUMP.length; d++) {
+          var ext = COMMON_EXTENSION_DUMP[d];
+          for (var p = 0; p < ext.paths.length; p++) {
+            PROBES.push({
+              name: ext.name + ' [' + (p + 1) + '/' + ext.paths.length + ']',
+              id: ext.id,
+              path: ext.paths[p],
+            });
+          }
+        }
+
+        function probeUrl(entry) {
+          return 'chrome-extension://' + entry.id + '/' + entry.path;
+        }
+
+        function el(tag, text) {
+          var n = document.createElement(tag);
+          if (text != null) n.textContent = text;
+          return n;
+        }
+
+        function setBanners() {
+          var fileEl = document.getElementById('fileBanner');
+          var httpsEl = document.getElementById('httpsBanner');
+          if (location.protocol === 'file:') {
+            fileEl.hidden = false;
+            httpsEl.hidden = true;
+          } else {
+            fileEl.hidden = true;
+            httpsEl.hidden = false;
+          }
+        }
+
+        function renderRow(tbody, entry, reachable, url) {
+          var tr = document.createElement('tr');
+          tr.appendChild(el('td', entry.name));
+          var resTd = document.createElement('td');
+          if (reachable) {
+            resTd.textContent = 'Likely installed (HTTP OK on web-accessible resource)';
+            resTd.className = 'hit';
+          } else {
+            resTd.textContent =
+              'Unreachable from this page (not installed, wrong path, CORS, or blocked by an extension)';
+            resTd.className = 'miss';
+          }
+          tr.appendChild(resTd);
+          tr.appendChild(el('td', url));
+          tbody.appendChild(tr);
+        }
+
+        async function runScan() {
+          var tbody = document.getElementById('tbody');
+          var status = document.getElementById('status');
+          var summary = document.getElementById('summary');
+          tbody.replaceChildren();
+          status.textContent = 'Scanning…';
+          summary.textContent = '';
+
+          var hits = 0;
+
+          for (var i = 0; i < PROBES.length; i++) {
+            var entry = PROBES[i];
+            var url = probeUrl(entry);
+            var reachable = false;
+            try {
+              var res = await fetch(url, { cache: 'no-store' });
+              if (res && res.ok) reachable = true;
+            } catch (e) {
+              reachable = false;
+            }
+            if (reachable) hits++;
+            renderRow(tbody, entry, reachable, url);
+          }
+
+          status.textContent = 'Done.';
+          summary.textContent =
+            'Summary: ' +
+            hits +
+            ' of ' +
+            PROBES.length +
+            ' probes returned HTTP OK (treat as likely installed). With TrackPrivacy enabled on this origin, expect 0 hits if interception is working and these paths are valid for your browser.';
+        }
+
+        document.getElementById('runBtn').addEventListener('click', function () {
+          runScan().catch(function () {
+            document.getElementById('status').textContent = 'Scan error.';
+          });
+        });
+
+        setBanners();
+      })();
+    </script>
+  </body>
+</html>
